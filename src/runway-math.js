@@ -339,3 +339,74 @@ export function formatShortlistText(entries, variantMap) {
   }
   return parts.join('\n\n');
 }
+
+const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function mergeBagEntries(localEntries, remoteEntries) {
+  const cleanRemote = sanitizeBagEntries(remoteEntries);
+  const cleanLocal = sanitizeBagEntries(localEntries);
+  const byId = new Map();
+
+  for (const entry of cleanRemote) {
+    byId.set(entry.id, { id: entry.id, quantity: entry.quantity });
+  }
+  for (const entry of cleanLocal) {
+    const existing = byId.get(entry.id);
+    if (existing) {
+      existing.quantity = clamp(Math.max(existing.quantity, entry.quantity), 1, 20);
+    } else if (byId.size < 50) {
+      byId.set(entry.id, { id: entry.id, quantity: entry.quantity });
+    }
+  }
+  return Array.from(byId.values());
+}
+
+export function normalizeProfileFields(input) {
+  const uid = typeof input?.uid === 'string' ? input.uid.trim() : '';
+  if (!VALID_ID_RE.test(uid)) {
+    throw new Error('Invalid account identifier.');
+  }
+
+  const rawEmail = typeof input?.email === 'string' ? input.email.trim() : '';
+  if (rawEmail.length < 3 || rawEmail.length > 254 || !rawEmail.includes('@')) {
+    throw new Error('Verified email address is required.');
+  }
+
+  const fallbackName = rawEmail.split('@')[0] || 'Runner';
+  const rawName = typeof input?.displayName === 'string' ? input.displayName.trim() : '';
+  const displayName = (rawName || fallbackName).slice(0, 100);
+
+  const out = {
+    uid,
+    email: rawEmail.slice(0, 254),
+    displayName,
+  };
+
+  const rawPhoto = typeof input?.photoURL === 'string' ? input.photoURL.trim() : '';
+  if (rawPhoto.startsWith('https://') && rawPhoto.length <= 500) {
+    out.photoURL = rawPhoto;
+  }
+
+  return out;
+}
+
+export function normalizeBagItemPayload(input) {
+  const userId = typeof input?.userId === 'string' ? input.userId.trim() : '';
+  if (!VALID_ID_RE.test(userId)) {
+    throw new Error('Invalid owner identifier.');
+  }
+  const variantId = Number(input?.variantId);
+  if (!Number.isSafeInteger(variantId) || variantId <= 0) {
+    throw new Error('Invalid product variant identifier.');
+  }
+  const rawQty = Number(input?.quantity);
+  if (!Number.isSafeInteger(rawQty) || rawQty < 1) {
+    throw new Error('Quantity must be at least 1.');
+  }
+  return {
+    userId,
+    variantId,
+    quantity: clamp(rawQty, 1, 20),
+  };
+}
+

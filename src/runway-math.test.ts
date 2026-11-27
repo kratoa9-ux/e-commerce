@@ -16,6 +16,9 @@ import {
   computeFrameDimensions,
   computeHorizontalRevealTarget,
   updateBagEntryQuantity,
+  mergeBagEntries,
+  normalizeProfileFields,
+  normalizeBagItemPayload,
 } from './runway-math.js';
 
 test('ring mode slots match exact specification geometry', () => {
@@ -256,3 +259,58 @@ test('updateBagEntryQuantity increments, caps at 20, decrements, and removes at 
   const removed = updateBagEntryQuantity(capped, 57015167090993, -2);
   assert.deepEqual(removed, [{ id: 56835911582001, quantity: 20 }]);
 });
+
+test('mergeBagEntries combines remote and local bags idempotently without inflating duplicates', () => {
+  const remote = [
+    { id: 57015167090993, quantity: 2 },
+    { id: 56835911582001, quantity: 1 },
+  ];
+  const local = [
+    { id: 57015167090993, quantity: 1 },
+    { id: 56835806396721, quantity: 3 },
+  ];
+  assert.deepEqual(mergeBagEntries(local, remote), [
+    { id: 57015167090993, quantity: 2 },
+    { id: 56835911582001, quantity: 1 },
+    { id: 56835806396721, quantity: 3 },
+  ]);
+});
+
+test('normalizeProfileFields and normalizeBagItemPayload enforce strict bounds and reject invalid IDs', () => {
+  const profile = normalizeProfileFields({
+    uid: 'user_abc-123',
+    email: 'runner@example.com',
+    displayName: '   ',
+    photoURL: 'https://lh3.googleusercontent.com/avatar.png',
+  });
+  assert.deepEqual(profile, {
+    uid: 'user_abc-123',
+    email: 'runner@example.com',
+    displayName: 'runner',
+    photoURL: 'https://lh3.googleusercontent.com/avatar.png',
+  });
+
+  const noHttpPhoto = normalizeProfileFields({
+    uid: 'user_abc-123',
+    email: 'runner@example.com',
+    displayName: 'Alex',
+    photoURL: 'http://insecure.example.com/a.png',
+  });
+  assert.equal('photoURL' in noHttpPhoto, false);
+
+  assert.throws(
+    () => normalizeProfileFields({ uid: '../bad', email: 'a@b.com', displayName: 'A' }),
+    /Invalid account identifier/
+  );
+
+  assert.deepEqual(
+    normalizeBagItemPayload({ userId: 'user_abc-123', variantId: 57015167090993, quantity: 99 }),
+    { userId: 'user_abc-123', variantId: 57015167090993, quantity: 20 }
+  );
+
+  assert.throws(
+    () => normalizeBagItemPayload({ userId: 'user_abc-123', variantId: 0, quantity: 1 }),
+    /Invalid product variant identifier/
+  );
+});
+
